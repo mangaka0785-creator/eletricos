@@ -1,0 +1,224 @@
+{
+  "entities": {
+    "TechnicalDiagram": {
+      "title": "TechnicalDiagram",
+      "description": "Electrical schematic title block record synced across devices and cached offline in IndexedDB.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Sequential technical stamp ID (e.g. EDS-001)"
+        },
+        "empresa": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Client or company name"
+        },
+        "nomeProjeto": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Electrical panel or project name"
+        },
+        "circuito": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Circuit description"
+        },
+        "data": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 20,
+          "description": "Project date in DD/MM/YYYY format"
+        },
+        "folhas": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10,
+          "description": "Total number of pages/sheets"
+        },
+        "rev": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10,
+          "description": "Revision code (default 00)"
+        },
+        "respTec": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Fixed technical lead name (Edson)"
+        },
+        "pdfFileName": {
+          "type": "string",
+          "maxLength": 180,
+          "description": "Original PDF filename"
+        },
+        "pdfUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "pattern": "^https?://.+",
+          "description": "Optional external Google Drive or web PDF URL"
+        },
+        "hasCloudPdf": {
+          "type": "boolean",
+          "description": "Whether chunked PDF payloads are stored in pdfChunks subcollection"
+        },
+        "pdfChunkCount": {
+          "type": "integer",
+          "description": "Number of Base64 PDF chunks stored in pdfChunks subcollection (0 to 30)"
+        },
+        "pdfVersion": {
+          "type": "integer",
+          "description": "Monotonic version number incremented whenever PDF content changes"
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Catalog visibility flag allowing Seu Edson login-free read access"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the verified admin who created the diagram"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp"
+        }
+      },
+      "required": [
+        "id",
+        "empresa",
+        "nomeProjeto",
+        "circuito",
+        "data",
+        "folhas",
+        "rev",
+        "respTec",
+        "hasCloudPdf",
+        "pdfChunkCount",
+        "pdfVersion",
+        "isPublic",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PdfChunk": {
+      "title": "PdfChunk",
+      "description": "Chunked Base64 segment of an offline-synced schematic PDF (max 650KB per chunk).",
+      "type": "object",
+      "properties": {
+        "diagramId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent diagram ID"
+        },
+        "chunkIndex": {
+          "type": "integer",
+          "description": "Zero-based sequential chunk index (0 to 29)"
+        },
+        "data": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 650000,
+          "description": "Base64 slice of the PDF payload"
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Visibility flag matching parent diagram"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the verified admin who uploaded the chunk"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp"
+        }
+      },
+      "required": [
+        "diagramId",
+        "chunkIndex",
+        "data",
+        "isPublic",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Explicit Firestore admin allowlist record for additional authorized draftsmen.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the authorized draftsman"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "description": "Assigned privilege role"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the super admin who granted access"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        }
+      },
+      "required": ["uid", "role", "createdBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/diagrams/{diagramId}": {
+      "schema": {
+        "$ref": "#/entities/TechnicalDiagram"
+      },
+      "description": "Publicly readable catalog of electrical technical diagrams writable only by verified admins."
+    },
+    "/diagrams/{diagramId}/pdfChunks/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/PdfChunk"
+      },
+      "description": "Chunked Base64 PDF segments synced automatically to Seu Edson's device for offline caching."
+    },
+    "/admins/{adminUid}": {
+      "schema": {
+        "$ref": "#/entities/AdminRecord"
+      },
+      "description": "Isolated admin registry readable only by the owner or super admin and writable only by the super admin."
+    }
+  }
+}

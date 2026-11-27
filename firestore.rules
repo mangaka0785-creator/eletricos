@@ -1,0 +1,261 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isSuperAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'mangaka0785@gmail.com';
+    }
+
+    function isAdmin() {
+      return isSuperAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- Validation Blueprints (Synchronized with firebase-blueprint.json) ---
+    function isValidOptionalPdfFileName(data) {
+      return !('pdfFileName' in data) || (
+        data.pdfFileName is string && data.pdfFileName.size() <= 180
+      );
+    }
+
+    function isValidOptionalPdfUrl(data) {
+      return !('pdfUrl' in data) || (
+        data.pdfUrl is string &&
+        data.pdfUrl.size() <= 500 &&
+        (data.pdfUrl == '' || data.pdfUrl.matches('^https?://.+'))
+      );
+    }
+
+    function isValidDiagram(data, diagramId) {
+      return data.keys().hasAll([
+          'id',
+          'empresa',
+          'nomeProjeto',
+          'circuito',
+          'data',
+          'folhas',
+          'rev',
+          'respTec',
+          'hasCloudPdf',
+          'pdfChunkCount',
+          'pdfVersion',
+          'isPublic',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'empresa',
+          'nomeProjeto',
+          'circuito',
+          'data',
+          'folhas',
+          'rev',
+          'respTec',
+          'pdfFileName',
+          'pdfUrl',
+          'hasCloudPdf',
+          'pdfChunkCount',
+          'pdfVersion',
+          'isPublic',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 32 &&
+        data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.id == diagramId &&
+        data.empresa is string && data.empresa.size() >= 1 && data.empresa.size() <= 120 &&
+        data.nomeProjeto is string && data.nomeProjeto.size() >= 1 && data.nomeProjeto.size() <= 160 &&
+        data.circuito is string && data.circuito.size() >= 1 && data.circuito.size() <= 200 &&
+        data.data is string && data.data.size() >= 8 && data.data.size() <= 20 &&
+        data.folhas is string && data.folhas.size() >= 1 && data.folhas.size() <= 10 &&
+        data.rev is string && data.rev.size() >= 1 && data.rev.size() <= 10 &&
+        data.respTec is string && data.respTec.size() >= 1 && data.respTec.size() <= 60 &&
+        data.hasCloudPdf is bool &&
+        data.pdfChunkCount is int && data.pdfChunkCount >= 0 && data.pdfChunkCount <= 30 &&
+        data.pdfVersion is int && data.pdfVersion >= 0 &&
+        data.isPublic is bool && data.isPublic == true &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        isValidOptionalPdfFileName(data) &&
+        isValidOptionalPdfUrl(data);
+    }
+
+    function isValidPdfChunk(data, diagramId) {
+      return data.keys().hasAll([
+          'diagramId',
+          'chunkIndex',
+          'data',
+          'isPublic',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'diagramId',
+          'chunkIndex',
+          'data',
+          'isPublic',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.diagramId is string && data.diagramId.size() >= 1 && data.diagramId.size() <= 32 &&
+        data.diagramId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.diagramId == diagramId &&
+        data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex <= 29 &&
+        data.data is string && data.data.size() >= 1 && data.data.size() <= 650000 &&
+        data.isPublic is bool && data.isPublic == true &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data, adminUid) {
+      return data.keys().hasAll(['uid', 'role', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'role', 'createdBy', 'createdAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.uid == adminUid &&
+        data.role is string && data.role.size() == 5 && data.role == 'admin' &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdBy == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time;
+    }
+
+    // --- Collection 1: Technical Diagrams Catalog ---
+    match /diagrams/{diagramId} {
+      // Login-free read for Seu Edson (strictly bounded to public technical catalog documents)
+      allow get: if isValidId(diagramId) && existing().isPublic == true;
+      allow list: if resource.data.isPublic == true;
+
+      // Verified admin create with strict blueprint + temporal + identity integrity
+      allow create: if isVerifiedUser() &&
+        isValidId(diagramId) &&
+        isValidDiagram(incoming(), diagramId) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      // Action-based update wrapped in validation helper with immutable field preservation
+      allow update: if isVerifiedUser() &&
+        isValidId(diagramId) &&
+        isValidDiagram(incoming(), diagramId) &&
+        incoming().id == existing().id &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'empresa',
+          'nomeProjeto',
+          'circuito',
+          'data',
+          'folhas',
+          'rev',
+          'respTec',
+          'pdfFileName',
+          'pdfUrl',
+          'hasCloudPdf',
+          'pdfChunkCount',
+          'pdfVersion',
+          'isPublic',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() && isValidId(diagramId) && isAdmin();
+
+      // --- Subcollection: Chunked Offline PDF Segments ---
+      match /pdfChunks/{chunkId} {
+        // Master Gate on get; cost-safe resource.data check on list
+        allow get: if isValidId(diagramId) &&
+          isValidId(chunkId) &&
+          existing().isPublic == true &&
+          exists(/databases/$(database)/documents/diagrams/$(diagramId));
+
+        allow list: if resource.data.isPublic == true;
+
+        // Atomicity Guarantee via existsAfter so parent diagram and chunks commit in one batch
+        allow create: if isVerifiedUser() &&
+          isValidId(diagramId) &&
+          isValidId(chunkId) &&
+          isValidPdfChunk(incoming(), diagramId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isAdmin() &&
+          existsAfter(/databases/$(database)/documents/diagrams/$(diagramId));
+
+        allow update: if isVerifiedUser() &&
+          isValidId(diagramId) &&
+          isValidId(chunkId) &&
+          isValidPdfChunk(incoming(), diagramId) &&
+          incoming().diagramId == existing().diagramId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isAdmin() &&
+          exists(/databases/$(database)/documents/diagrams/$(diagramId)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'chunkIndex',
+            'data',
+            'isPublic',
+            'updatedAt'
+          ]);
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(diagramId) &&
+          isValidId(chunkId) &&
+          isAdmin();
+      }
+    }
+
+    // --- Collection 2: Isolated Admin Registry ---
+    match /admins/{adminUid} {
+      allow get: if isVerifiedUser() && isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if false;
+      allow create: if isSuperAdmin() &&
+        isValidId(adminUid) &&
+        isValidAdminRecord(incoming(), adminUid);
+      allow update: if false;
+      allow delete: if isSuperAdmin() && isValidId(adminUid);
+    }
+  }
+}

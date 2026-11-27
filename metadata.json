@@ -1,0 +1,6 @@
+{
+  "name": "Central Técnica - Seu Edson",
+  "description": "Central técnica offline-first para consulta rápida de diagramas elétricos, carimbos técnicos QElectroTech e cadastro assistido por IA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
